@@ -1,6 +1,7 @@
 package com.natureaidirector.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -38,6 +39,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -315,6 +318,35 @@ class MainActivity : ComponentActivity() {
                 }
                 runOnUiThread { status.text = "القالب: ${preset.label}\nاكتمل تحليل AI والوجوه والموسيقى. ${detectedBpmText}. المختار: ${chosen.size}. جارٍ تجهيز التصدير..." }
                 if (chosen.isEmpty()) throw IllegalStateException("لم يتم العثور على لقطات صالحة")
+                val planText = chosen.mapIndexed { index, shot ->
+                    val startSec = shot.startMs / 1000.0
+                    val endSec = shot.endMs / 1000.0
+                    val sceneName = shot.sceneLabel.ifBlank { shot.scene }
+                    "${index + 1}. المصدر ${shot.sourceOrder + 1}  |  ${String.format(Locale.US, "%.1f", startSec)}–${String.format(Locale.US, "%.1f", endSec)} ث  |  ${sceneName}"
+                }.joinToString("\n")
+                val approved = AtomicBoolean(false)
+                val previewLatch = CountDownLatch(1)
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("معاينة خطة المونتاج • ${preset.label}")
+                        .setMessage(planText)
+                        .setPositiveButton("اعتماد الخطة والتصدير") { _, _ ->
+                            approved.set(true)
+                            previewLatch.countDown()
+                        }
+                        .setNegativeButton("إلغاء") { _, _ -> previewLatch.countDown() }
+                        .setOnCancelListener { previewLatch.countDown() }
+                        .show()
+                    status.text = "راجع ترتيب اللقطات ونقاط القص قبل التصدير."
+                }
+                previewLatch.await()
+                if (!approved.get()) {
+                    runOnUiThread {
+                        status.text = "تم إلغاء التصدير. يمكنك تغيير القالب أو اختيار فيديوهات أخرى."
+                        exportButton.isEnabled = true
+                    }
+                    return@Thread
+                }
                 val clips = chosen.map { shot ->
                     val clipping = MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(shot.startMs)
