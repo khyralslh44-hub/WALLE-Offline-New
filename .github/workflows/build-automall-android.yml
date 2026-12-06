@@ -33,7 +33,8 @@ jobs:
           unzip -oq nature_ai_director_v2.zip -d /tmp/nature-source
           cp /tmp/nature-source/nature_project/taste_example.json automall-android/app/src/main/assets/taste_example.json
           python -m pip install --upgrade pip
-          python -m pip install torch==2.5.1 torchvision==0.20.1 onnx==1.17.0
+          python -m pip install torch==2.5.1+cpu torchvision==0.20.1+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx==1.17.0
           python /tmp/nature-source/nature_project/export_mobilenet_onnx.py \
             --out automall-android/app/src/main/assets/mobilenet_v3_small.onnx \
             --labels automall-android/app/src/main/assets/imagenet_labels.txt
