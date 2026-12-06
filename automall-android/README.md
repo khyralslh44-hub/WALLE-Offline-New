@@ -1,25 +1,27 @@
 # Nature AI Director + AutoMall — Android
 
-## Android integration added
-- The app keeps the normal full-clip composition path.
-- AutoMall is an optional mode controlled by the in-app checkbox.
-- When enabled, AutoMall analyzes each selected video locally on the phone at 0.5-second intervals.
-- It estimates scene boundaries using frame-to-frame visual difference and scores segments using edge sharpness, exposure balance, and motion.
-- It selects up to 12 higher-scoring segments, restores their original chronological order, and renders them as a portrait 1080×1920 MP4.
-- The output duration is the sum of the selected segment durations; there is no fixed 14-second target.
-- Both modes use AndroidX Media3 Transformer and preserve the source audio stream where supported by the input/export path.
+## Offline AI models
+The Android build packages two local models into the APK:
+- **MiniDirector 10-8-3**: the trained weights from the original `taste_example.json` are loaded from assets. Its three outputs influence shot keep/ranking, zoom, and speed decisions.
+- **MobileNetV3-Small ImageNet**: exported to ONNX during GitHub Actions from the original export script and bundled with the 1,000 ImageNet labels. The app runs ONNX Runtime on the phone CPU and maps predictions conservatively to broad scene hints.
 
-## Offline behavior
-- No Internet permission is requested by the Android app.
-- Analysis and export run on the device after installation.
-- Internet is only needed during the cloud build to download Gradle/Android dependencies.
+No model download is required after installation. The Android app does not request Internet permission.
 
-## Important scope and limitations
-- This commit ports the AutoMall scene-selection core into native Kotlin so it can run inside the APK; it does not execute the Python module inside Android.
-- The Nature Python project files remain preserved in the repository. The Python neural mini-director and optional MobileNet ONNX semantic model have not yet been ported into this APK.
-- Current scene analysis is a lightweight heuristic (visual-change, edge, exposure, and motion scoring), not object detection, semantic recognition, or object tracking.
-- Advanced FFmpeg-only effects from the original template (denoise/loudness normalization, crossfade, animated zoompan, and full HUD design) are not yet implemented in the Android renderer.
-- This is a build candidate; it must still pass the Android CI build and a real-device playback/export test before it can be called complete.
+## Android app behavior
+- Select one or multiple local videos from the phone.
+- AutoMall analyzes sampled frames, splits candidate segments, and scores image sharpness, exposure, and motion.
+- MiniDirector and MobileNet inference are applied locally to the candidate shots.
+- The MiniDirector keep output contributes to shot ranking; zoom and speed outputs are applied as Media3 effects when their confidence thresholds are met.
+- Up to 12 selected segments are rendered in chronological order to portrait 1080×1920 MP4.
+- The exported duration is based on the chosen clips and applied speed changes, not a fixed 14-second target.
+- Unchecking AutoMall preserves the simple full-clip composition path.
+
+## Important fidelity notes
+- The original MiniDirector weights and network dimensions are preserved. The Android feature adapter currently derives some inputs from the available phone-side measurements; audio-energy, face, and forward-divergence inputs are neutral placeholders, while motion/sharpness/exposure/duration are measured or approximated. Therefore this is a native inference integration, not yet a bit-for-bit port of every OpenCV feature extractor in the Python pipeline.
+- The MobileNet model is the original project's optional pretrained ImageNet MobileNetV3-Small classifier, not a custom detector. It predicts one broad ImageNet class per sampled representative frame; it does not provide bounding boxes or object tracking.
+- The original Python training/feedback optimizer is not yet ported to Android. The APK currently runs inference using the saved trained weights; it does not retrain MiniDirector from in-app user feedback.
+- Advanced FFmpeg effects from the Python editor (full stabilization, music beat matching, denoise/loudness pipeline, and complete template/HUD controls) are not all ported into this Android build.
 
 ## Build
-GitHub Actions workflow: `.github/workflows/build-automall-android.yml`.
+Workflow: `.github/workflows/build-automall-android.yml`.
+The workflow extracts the original MiniDirector weights, exports MobileNet ONNX, bundles both assets, then builds the APK.
