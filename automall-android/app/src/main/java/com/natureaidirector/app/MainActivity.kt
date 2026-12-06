@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
         val uri: Uri, val sourceOrder: Int, val startMs: Long, val endMs: Long,
         val score: Double, val sharpness: Double, val exposure: Double, val motion: Double,
         val motionCv: Double = 0.5, val brain: MiniDirectorModel.Decision? = null,
-        val scene: String = "general", val sceneLabel: String = "", val sceneConfidence: Float = 0f
+        val scene: String = "general", val sceneLabel: String = "", val sceneConfidence: Float = 0f,
+        val faceCount: Int = 0
     ) { val durationMs: Long get() = endMs - startMs }
 
     private val selected = mutableListOf<Uri>()
@@ -216,6 +217,7 @@ class MainActivity : ComponentActivity() {
                     if (rawShots.isEmpty()) throw IllegalStateException("لم يتم العثور على مشاهد صالحة")
                     val brainModel = MiniDirectorModel(this)
                     val sceneModel = MobileNetSceneModel(this)
+                    val faceModel = FaceFrameAnalyzer()
                     try {
                         val maxMotion = max(1.0, rawShots.maxOf { it.motion })
                         val enriched = rawShots.map { shot ->
@@ -227,7 +229,7 @@ class MainActivity : ComponentActivity() {
                                 sharpRank,
                                 (shot.motion / maxMotion).toFloat().coerceIn(0f, 1f),
                                 0.5f,
-                                0f,
+                                (shot.faceCount / 3f).coerceIn(0f, 1f),
                                 0f,
                                 (shot.motionCv / 2.0).toFloat().coerceIn(0f, 1f),
                                 (shot.exposure / 255.0).toFloat().coerceIn(0f, 1f),
@@ -235,23 +237,29 @@ class MainActivity : ComponentActivity() {
                             )
                             val decision = brainModel.predict(features)
                             val retriever = MediaMetadataRetriever()
+                            var detectedFaces = 0
                             val semantic = try {
                                 retriever.setDataSource(this, shot.uri)
                                 val frame = retriever.getFrameAtTime(((shot.startMs + shot.endMs) / 2L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
                                 if (frame != null) {
-                                    try { sceneModel.predict(frame) } finally { frame.recycle() }
+                                    try {
+                                        detectedFaces = faceModel.count(frame)
+                                        sceneModel.predict(frame)
+                                    } finally { frame.recycle() }
                                 } else MobileNetSceneModel.Prediction("unknown", "general", 0f)
                             } catch (_: Exception) {
                                 MobileNetSceneModel.Prediction("unknown", "general", 0f)
                             } finally { retriever.release() }
                             val semanticBoost = if (semantic.scene == "general") 0.0 else semantic.confidence.toDouble()
-                            val combined = 0.45 * shot.score + 0.45 * decision.keep + 0.10 * semanticBoost
+                            val faceBoost = if (detectedFaces > 0) min(1.0, detectedFaces / 3.0) else 0.0
+                            val combined = 0.40 * shot.score + 0.40 * decision.keep + 0.10 * semanticBoost + 0.10 * faceBoost
                             shot.copy(score = combined, brain = decision, scene = semantic.scene,
-                                sceneLabel = semantic.label, sceneConfidence = semantic.confidence)
+                                sceneLabel = semantic.label, sceneConfidence = semantic.confidence, faceCount = detectedFaces)
                         }
                         val ranked = enriched.sortedByDescending { it.score }.take(12).toSet()
                         enriched.filter { it in ranked }.sortedWith(compareBy<Shot> { it.sourceOrder }.thenBy { it.startMs })
                     } finally {
+                        faceModel.close()
                         sceneModel.close()
                     }
                 } else {
