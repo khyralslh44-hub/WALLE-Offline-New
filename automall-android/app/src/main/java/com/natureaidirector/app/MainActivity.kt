@@ -13,6 +13,8 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.Effect
@@ -52,6 +54,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var selectedText: TextView
     private lateinit var exportButton: Button
     private lateinit var autoMallToggle: CheckBox
+    private lateinit var presetSpinner: Spinner
+    private lateinit var presetHint: TextView
     private var outputFile: File? = null
     private var transformer: Transformer? = null
 
@@ -95,6 +99,18 @@ class MainActivity : ComponentActivity() {
             text = "تفعيل AutoMall: تحليل المشاهد وانتقاء أفضل اللقطات"
             setTextColor(0xFFFFFFFF.toInt()); isChecked = true
         }
+        presetSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                DirectorPresetCatalog.all.map { it.label })
+            setSelection(0)
+        }
+        presetHint = label(DirectorPresetCatalog.at(0).description, 13f, 0xFFB8CAD8.toInt())
+        presetSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                presetHint.text = DirectorPresetCatalog.at(position).description
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
         val clear = Button(this).apply { text = "مسح القائمة"; setOnClickListener { selected.clear(); refreshSelection() } }
         exportButton = Button(this).apply {
             text = "إنشاء الفيديو"
@@ -103,7 +119,7 @@ class MainActivity : ComponentActivity() {
         }
         status = label("AutoMall مفعّل افتراضيًا. ألغِ التحديد لاستخدام التجميع الطبيعي لكل المقاطع.", 14f, 0xFF80CBC4.toInt())
         val share = Button(this).apply { text = "مشاركة آخر فيديو تم إنشاؤه"; setOnClickListener { shareOutput() } }
-        listOf(title, subtitle, choose, selectedText, autoMallToggle, clear, exportButton, status, share).forEach { view ->
+        listOf(title, subtitle, choose, selectedText, autoMallToggle, presetSpinner, presetHint, clear, exportButton, status, share).forEach { view ->
             root.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = if (view == title || view == subtitle) 12 else 18
             })
@@ -134,7 +150,7 @@ class MainActivity : ComponentActivity() {
 
     // Lightweight on-device shot analysis: scene-change score, edge sharpness,
     // exposure balance and frame-to-frame motion. Frames are reduced to 64x64.
-    private fun analyze(uri: Uri, order: Int): List<Shot> {
+    private fun analyze(uri: Uri, order: Int, sampleIntervalMs: Long): List<Shot> {
         val retriever = MediaMetadataRetriever()
         val duration = try {
             retriever.setDataSource(this, uri)
@@ -172,7 +188,7 @@ class MainActivity : ComponentActivity() {
                 samples.add(Sample(t, px, lum / 4096.0, edge / 4096.0, if (previous == null) 0.0 else diff / 4096.0))
                 previous = px
             }
-            t += 500L
+            t += sampleIntervalMs.coerceIn(250L, 1200L)
         }
         retriever.release()
         if (samples.isEmpty()) return listOf(Shot(uri, order, 0, duration, 0.5, 0.0, 128.0, 0.0))
@@ -209,12 +225,13 @@ class MainActivity : ComponentActivity() {
         if (selected.isEmpty()) return
         exportButton.isEnabled = false
         val useAutoMall = autoMallToggle.isChecked
+        val preset = DirectorPresetCatalog.at(presetSpinner.selectedItemPosition)
         status.text = if (useAutoMall) "AutoMall يحلل المشاهد والوضوح والإضاءة والحركة..." else "جارٍ تجهيز المقاطع كاملة..."
         Thread {
             try {
                 var detectedBpmText = if (useAutoMall) "جارٍ تحليل الإيقاع..." else "تحليل BPM غير مفعّل في وضع التجميع الكامل"
                 val chosen: List<Shot> = if (useAutoMall) {
-                    val rawShots = selected.mapIndexed { index, uri -> analyze(uri, index) }.flatten()
+                    val rawShots = selected.mapIndexed { index, uri -> analyze(uri, index, preset.sampleIntervalMs) }.flatten()
                     if (rawShots.isEmpty()) throw IllegalStateException("لم يتم العثور على مشاهد صالحة")
                     runOnUiThread { status.text = "يحلل الصوت محليًا لاستخراج BPM ونقاط الإيقاع..." }
                     val beatAnalyzer = AudioBeatAnalyzer(this)
@@ -272,11 +289,17 @@ class MainActivity : ComponentActivity() {
                             val decision = brainModel.predict(features)
                             val semanticBoost = if (semantic.scene == "general") 0.0 else semantic.confidence.toDouble()
                             val faceBoost = if (detectedFaces > 0) min(1.0, detectedFaces / 3.0) else 0.0
-                            val combined = 0.40 * shot.score + 0.40 * decision.keep + 0.10 * semanticBoost + 0.10 * faceBoost
+                            val sceneFit = if (preset.preferredScenes.isNotEmpty() && semantic.scene in preset.preferredScenes) 1.0 else 0.0
+                            val motionFit = max(0.0, 1.0 - abs(shot.motion - preset.motionTarget) / max(20.0, preset.motionTarget * 2.0))
+                            val combined = preset.qualityWeight * shot.score +
+                                preset.brainWeight * decision.keep +
+                                preset.sceneWeight * max(semanticBoost, sceneFit * semantic.confidence.coerceAtLeast(0.25f)) +
+                                preset.faceWeight * faceBoost +
+                                0.04 * motionFit
                             shot.copy(score = combined, brain = decision, scene = semantic.scene,
                                 sceneLabel = semantic.label, sceneConfidence = semantic.confidence, faceCount = detectedFaces)
                         }
-                        val ranked = enriched.sortedByDescending { it.score }.take(12).toSet()
+                        val ranked = enriched.sortedByDescending { it.score }.take(preset.maxShots).toSet()
                         enriched.filter { it in ranked }.sortedWith(compareBy<Shot> { it.sourceOrder }.thenBy { it.startMs })
                     } finally {
                         faceModel.close()
@@ -286,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     selected.mapIndexed { index, uri -> Shot(uri, index, 0L, durationMs(uri), 1.0, 0.0, 128.0, 0.0) }
                         .filter { it.durationMs >= 500L }
                 }
-                runOnUiThread { status.text = "اكتمل تحليل AI والوجوه والموسيقى. ${detectedBpmText}. المختار: ${chosen.size}. جارٍ التصدير..." }
+                runOnUiThread { status.text = "القالب: ${preset.label}\nاكتمل تحليل AI والوجوه والموسيقى. ${detectedBpmText}. المختار: ${chosen.size}. جارٍ تجهيز التصدير..." }
                 if (chosen.isEmpty()) throw IllegalStateException("لم يتم العثور على لقطات صالحة")
                 val clips = chosen.map { shot ->
                     val clipping = MediaItem.ClippingConfiguration.Builder()
