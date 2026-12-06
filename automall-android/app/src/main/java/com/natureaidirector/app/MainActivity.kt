@@ -254,7 +254,11 @@ class MainActivity : ComponentActivity() {
                     val faceModel = FaceFrameAnalyzer()
                     try {
                         val maxMotion = max(1.0, analysisShots.maxOf { it.motion })
-                        val enriched = analysisShots.map { shot ->
+                        // Run expensive ONNX + face inference only on the strongest visual candidates.
+                        // This keeps the director selective without classifying every detected segment.
+                        val shortlist = analysisShots.sortedByDescending { it.score }
+                            .take(maxOf(preset.maxShots * 2, 20))
+                        val enriched = shortlist.map { shot ->
                             // Analyze the representative frame first so the real face count
                             // is available to MiniDirector's feature vector.
                             val retriever = MediaMetadataRetriever()
