@@ -1,0 +1,36 @@
+name: AutoMall Engine Check
+on:
+  push:
+    paths:
+      - "nature_project/automall/**"
+      - ".github/workflows/automall-engine-check.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r nature_project/automall/requirements.txt
+      - name: Compile Python module
+        run: python -m py_compile nature_project/automall/automall_engine.py
+      - name: Create synthetic test video
+        run: |
+          ffmpeg -y -f lavfi -i testsrc2=size=360x640:rate=24:duration=6 -f lavfi -i sine=frequency=440:duration=6 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/automall_input.mp4
+      - name: Run AutoMall smoke test
+        run: |
+          cd nature_project/automall
+          python automall_engine.py /tmp/automall_input.mp4 --max-shots 4 -o /tmp/automall_output.mp4 --report /tmp/automall_report.json
+          test -s /tmp/automall_output.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/automall_output.mp4
