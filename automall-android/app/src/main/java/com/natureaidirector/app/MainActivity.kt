@@ -293,7 +293,7 @@ class MainActivity : ComponentActivity() {
                             val motionFit = max(0.0, 1.0 - abs(shot.motion - preset.motionTarget) / max(20.0, preset.motionTarget * 2.0))
                             val combined = preset.qualityWeight * shot.score +
                                 preset.brainWeight * decision.keep +
-                                preset.sceneWeight * max(semanticBoost, sceneFit * semantic.confidence.coerceAtLeast(0.25f)) +
+                                preset.sceneWeight * max(semanticBoost, sceneFit * semantic.confidence.coerceAtLeast(0.25f).toDouble()) +
                                 preset.faceWeight * faceBoost +
                                 0.04 * motionFit
                             shot.copy(score = combined, brain = decision, scene = semantic.scene,
