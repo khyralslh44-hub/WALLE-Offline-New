@@ -1,19 +1,25 @@
-# Nature AI Director — Android build
+# Nature AI Director + AutoMall — Android
 
-This is a standalone Android application module in `automall-android/`, separate from the existing Nature Python source tree.
+## Android integration added
+- The app keeps the normal full-clip composition path.
+- AutoMall is an optional mode controlled by the in-app checkbox.
+- When enabled, AutoMall analyzes each selected video locally on the phone at 0.5-second intervals.
+- It estimates scene boundaries using frame-to-frame visual difference and scores segments using edge sharpness, exposure balance, and motion.
+- It selects up to 12 higher-scoring segments, restores their original chronological order, and renders them as a portrait 1080×1920 MP4.
+- The output duration is the sum of the selected segment durations; there is no fixed 14-second target.
+- Both modes use AndroidX Media3 Transformer and preserve the source audio stream where supported by the input/export path.
 
-## Current Android functionality
-- Pick one or multiple local video files through Android's system document picker.
-- Read the real duration of each selected source.
-- Compose the selected clips in the order selected, retaining their natural duration (no fixed 14-second target).
-- Export a portrait 1080×1920 MP4 locally using AndroidX Media3 Transformer.
-- Share the exported MP4 using Android's secure FileProvider.
+## Offline behavior
+- No Internet permission is requested by the Android app.
+- Analysis and export run on the device after installation.
+- Internet is only needed during the cloud build to download Gradle/Android dependencies.
 
-## Offline and privacy
-The app does not request Internet permission. Video processing runs on the device after installation; Gradle downloads dependencies only during the cloud build.
-
-## Important scope note
-This is the first native Android editing shell and sequential clip-composition path. It does **not yet** port the Python AutoMall shot-scoring/scene-boundary detector, audio denoise/loudness chain, HUD, or crossfade transitions into Android. The Python engine remains a separate prototype under `nature_project/automall/`. Do not describe this APK as containing the complete AI director until those features are ported and verified.
+## Important scope and limitations
+- This commit ports the AutoMall scene-selection core into native Kotlin so it can run inside the APK; it does not execute the Python module inside Android.
+- The Nature Python project files remain preserved in the repository. The Python neural mini-director and optional MobileNet ONNX semantic model have not yet been ported into this APK.
+- Current scene analysis is a lightweight heuristic (visual-change, edge, exposure, and motion scoring), not object detection, semantic recognition, or object tracking.
+- Advanced FFmpeg-only effects from the original template (denoise/loudness normalization, crossfade, animated zoompan, and full HUD design) are not yet implemented in the Android renderer.
+- This is a build candidate; it must still pass the Android CI build and a real-device playback/export test before it can be called complete.
 
 ## Build
-The GitHub Actions workflow `.github/workflows/build-automall-android.yml` builds `automall-android/app/build/outputs/apk/debug/app-debug.apk` and uploads it as the `Nature-AI-Director-APK` artifact.
+GitHub Actions workflow: `.github/workflows/build-automall-android.yml`.
