@@ -215,12 +215,28 @@ class MainActivity : ComponentActivity() {
                 val chosen: List<Shot> = if (useAutoMall) {
                     val rawShots = selected.mapIndexed { index, uri -> analyze(uri, index) }.flatten()
                     if (rawShots.isEmpty()) throw IllegalStateException("لم يتم العثور على مشاهد صالحة")
+                    runOnUiThread { status.text = "يحلل الصوت محليًا لاستخراج BPM ونقاط الإيقاع..." }
+                    val beatAnalyzer = AudioBeatAnalyzer(this)
+                    val beatResults = selected.associateWith { uri -> beatAnalyzer.analyze(uri) }
+                    fun snapToBeat(timeMs: Long, beats: List<Long>): Long {
+                        val nearest = beats.minByOrNull { kotlin.math.abs(it - timeMs) } ?: return timeMs
+                        return if (kotlin.math.abs(nearest - timeMs) <= 220L) nearest else timeMs
+                    }
+                    val analysisShots = rawShots.map { shot ->
+                        val beats = beatResults[shot.uri]?.beatTimesMs ?: emptyList()
+                        val start = if (shot.startMs > 0L) snapToBeat(shot.startMs, beats) else shot.startMs
+                        val end = snapToBeat(shot.endMs, beats)
+                        if (end - start >= 700L) shot.copy(startMs = start, endMs = end) else shot
+                    }
+                    val bpmValues = beatResults.values.mapNotNull { it.bpm }
+                    val detectedBpmText = if (bpmValues.isEmpty()) "لم يُكتشف إيقاع ثابت" else
+                        "BPM: ${bpmValues.average().toInt()} (تحليل صوتي محلي)"
                     val brainModel = MiniDirectorModel(this)
                     val sceneModel = MobileNetSceneModel(this)
                     val faceModel = FaceFrameAnalyzer()
                     try {
-                        val maxMotion = max(1.0, rawShots.maxOf { it.motion })
-                        val enriched = rawShots.map { shot ->
+                        val maxMotion = max(1.0, analysisShots.maxOf { it.motion })
+                        val enriched = analysisShots.map { shot ->
                             // Analyze the representative frame first so the real face count
                             // is available to MiniDirector's feature vector.
                             val retriever = MediaMetadataRetriever()
@@ -269,7 +285,7 @@ class MainActivity : ComponentActivity() {
                     selected.mapIndexed { index, uri -> Shot(uri, index, 0L, durationMs(uri), 1.0, 0.0, 128.0, 0.0) }
                         .filter { it.durationMs >= 500L }
                 }
-                runOnUiThread { status.text = "تم تحليل اللقطات بالشبكة العصبية وMobileNet. المختار: ${chosen.size}. جارٍ التصدير..." }
+                runOnUiThread { status.text = "اكتمل تحليل AI والوجوه والموسيقى. ${detectedBpmText}. المختار: ${chosen.size}. جارٍ التصدير..." }
                 if (chosen.isEmpty()) throw IllegalStateException("لم يتم العثور على لقطات صالحة")
                 val clips = chosen.map { shot ->
                     val clipping = MediaItem.ClippingConfiguration.Builder()
@@ -305,7 +321,7 @@ class MainActivity : ComponentActivity() {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         runOnUiThread {
                             val length = chosen.sumOf { it.durationMs } / 1000
-                            status.text = "اكتمل الفيديو: ${chosen.size} لقطة • ${length} ثانية.\nتم استخدام MiniDirector + MobileNet محليًا.\n${out.absolutePath}"
+                            status.text = "اكتمل الفيديو: ${chosen.size} لقطة • ${length} ثانية.\nتم استخدام MiniDirector + MobileNet + كشف الوجوه.\n${detectedBpmText}\n${out.absolutePath}"
                             exportButton.isEnabled = true
                         }
                     }
