@@ -10,7 +10,9 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.1.0"
+        // Redmi 12 uses 64-bit ARM; omit unused emulator/x86 native libraries from this APK.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
