@@ -38,7 +38,9 @@ import kotlin.math.min
 class MainActivity : ComponentActivity() {
     private data class Shot(
         val uri: Uri, val sourceOrder: Int, val startMs: Long, val endMs: Long,
-        val score: Double, val sharpness: Double, val exposure: Double, val motion: Double
+        val score: Double, val sharpness: Double, val exposure: Double, val motion: Double,
+        val motionCv: Double = 0.5, val brain: MiniDirectorModel.Decision? = null,
+        val scene: String = "general", val sceneLabel: String = "", val sceneConfidence: Float = 0f
     ) { val durationMs: Long get() = endMs - startMs }
 
     private val selected = mutableListOf<Uri>()
@@ -188,11 +190,13 @@ class MainActivity : ComponentActivity() {
             val sharp = rows.map { it.sharp }.average()
             val exposure = rows.map { it.brightness }.average()
             val motion = rows.map { it.motion }.average()
+            val motionVariance = rows.map { (it.motion - motion) * (it.motion - motion) }.average()
+            val motionCv = kotlin.math.sqrt(motionVariance) / (motion + 1.0)
             val sharpScore = min(1.0, sharp / 55.0)
             val lightScore = max(0.0, 1.0 - abs(exposure - 128.0) / 128.0)
             val motionScore = max(0.0, 1.0 - abs(motion - 9.0) / 45.0)
             val score = 0.55 * sharpScore + 0.30 * lightScore + 0.15 * motionScore
-            shots.add(Shot(uri, order, a, b, score, sharp, exposure, motion))
+            shots.add(Shot(uri, order, a, b, score, sharp, exposure, motion, motionCv))
         }
         return if (shots.isEmpty()) listOf(Shot(uri, order, 0, duration, 0.5, 0.0, 128.0, 0.0)) else shots
     }
@@ -205,14 +209,53 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 val chosen: List<Shot> = if (useAutoMall) {
-                    val all = selected.mapIndexed { index, uri -> analyze(uri, index) }.flatten()
-                    val ranked = all.sortedByDescending { it.score }.take(12).toSet()
-                    all.filter { it in ranked }.sortedWith(compareBy<Shot> { it.sourceOrder }.thenBy { it.startMs })
+                    val rawShots = selected.mapIndexed { index, uri -> analyze(uri, index) }.flatten()
+                    if (rawShots.isEmpty()) throw IllegalStateException("لم يتم العثور على مشاهد صالحة")
+                    val brainModel = MiniDirectorModel(this)
+                    val sceneModel = MobileNetSceneModel(this)
+                    try {
+                        val maxMotion = max(1.0, rawShots.maxOf { it.motion })
+                        val enriched = rawShots.map { shot ->
+                            val motionRank = rawShots.count { it.motion <= shot.motion }.toFloat() / rawShots.size
+                            val sharpRank = rawShots.count { it.sharpness <= shot.sharpness }.toFloat() / rawShots.size
+                            val features = floatArrayOf(
+                                motionRank,
+                                sharpRank,
+                                sharpRank,
+                                (shot.motion / maxMotion).toFloat().coerceIn(0f, 1f),
+                                0.5f,
+                                0f,
+                                0f,
+                                (shot.motionCv / 2.0).toFloat().coerceIn(0f, 1f),
+                                (shot.exposure / 255.0).toFloat().coerceIn(0f, 1f),
+                                min(shot.durationMs / 2000.0, 1.0).toFloat()
+                            )
+                            val decision = brainModel.predict(features)
+                            val retriever = MediaMetadataRetriever()
+                            val semantic = try {
+                                retriever.setDataSource(this, shot.uri)
+                                val frame = retriever.getFrameAtTime(((shot.startMs + shot.endMs) / 2L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                                if (frame != null) {
+                                    try { sceneModel.predict(frame) } finally { frame.recycle() }
+                                } else MobileNetSceneModel.Prediction("unknown", "general", 0f)
+                            } catch (_: Exception) {
+                                MobileNetSceneModel.Prediction("unknown", "general", 0f)
+                            } finally { retriever.release() }
+                            val semanticBoost = if (semantic.scene == "general") 0.0 else semantic.confidence.toDouble()
+                            val combined = 0.45 * shot.score + 0.45 * decision.keep + 0.10 * semanticBoost
+                            shot.copy(score = combined, brain = decision, scene = semantic.scene,
+                                sceneLabel = semantic.label, sceneConfidence = semantic.confidence)
+                        }
+                        val ranked = enriched.sortedByDescending { it.score }.take(12).toSet()
+                        enriched.filter { it in ranked }.sortedWith(compareBy<Shot> { it.sourceOrder }.thenBy { it.startMs })
+                    } finally {
+                        sceneModel.close()
+                    }
                 } else {
                     selected.mapIndexed { index, uri -> Shot(uri, index, 0L, durationMs(uri), 1.0, 0.0, 128.0, 0.0) }
                         .filter { it.durationMs >= 500L }
                 }
-                runOnUiThread { status.text = "تم اختيار ${chosen.size} لقطة. جارٍ إنشاء الفيديو..." }
+                runOnUiThread { status.text = "تم تحليل اللقطات بالشبكة العصبية وMobileNet. المختار: ${chosen.size}. جارٍ التصدير..." }
                 if (chosen.isEmpty()) throw IllegalStateException("لم يتم العثور على لقطات صالحة")
                 val clips = chosen.map { shot ->
                     val clipping = MediaItem.ClippingConfiguration.Builder()
@@ -235,7 +278,7 @@ class MainActivity : ComponentActivity() {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         runOnUiThread {
                             val length = chosen.sumOf { it.durationMs } / 1000
-                            status.text = "اكتمل الفيديو: ${chosen.size} لقطة • المدة التقريبية ${length} ثانية.\n${out.absolutePath}"
+                            status.text = "اكتمل الفيديو: ${chosen.size} لقطة • ${length} ثانية.\nتم استخدام MiniDirector + MobileNet محليًا.\n${out.absolutePath}"
                             exportButton.isEnabled = true
                         }
                     }
