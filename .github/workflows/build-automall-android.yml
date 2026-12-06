@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'automall-android/**'
+      - 'nature_ai_director_v2.zip'
       - '.github/workflows/build-automall-android.yml'
   workflow_dispatch:
 
@@ -21,6 +22,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Python for bundled AI models
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare offline MiniDirector and MobileNet assets
+        run: |
+          mkdir -p automall-android/app/src/main/assets
+          mkdir -p /tmp/nature-source
+          unzip -oq nature_ai_director_v2.zip -d /tmp/nature-source
+          cp /tmp/nature-source/nature_project/taste_example.json automall-android/app/src/main/assets/taste_example.json
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 torchvision==0.20.1 onnx==1.17.0
+          python /tmp/nature-source/nature_project/export_mobilenet_onnx.py \
+            --out automall-android/app/src/main/assets/mobilenet_v3_small.onnx \
+            --labels automall-android/app/src/main/assets/imagenet_labels.txt
+          test -s automall-android/app/src/main/assets/taste_example.json
+          test -s automall-android/app/src/main/assets/mobilenet_v3_small.onnx
+          test -s automall-android/app/src/main/assets/imagenet_labels.txt
+          ls -lh automall-android/app/src/main/assets/
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
