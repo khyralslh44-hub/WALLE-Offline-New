@@ -1,0 +1,65 @@
+{
+  "template_id": "mall_walkthrough_ambient_v1",
+  "version": "1.1.0",
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "duration_mode": "from_detected_shots",
+    "target_total_duration_sec": null,
+    "crf": 21,
+    "preset": "medium",
+    "maxrate": "12M",
+    "bufsize": "24M",
+    "audio_bitrate": "192k"
+  },
+  "shot_selection": {
+    "analyze_full_source_video": true,
+    "detect_scene_boundaries": true,
+    "trim_blurry_edges": true,
+    "min_clip_duration_sec": 1.1,
+    "default_shot_duration_sec": 1.5,
+    "opener_duration_sec": 1.5,
+    "finale_duration_sec": 2.2,
+    "laplacian_min_ratio": 0.45,
+    "min_luma": 28.0,
+    "max_luma": 232.0,
+    "preserve_natural_shot_lengths": true
+  },
+  "motion_and_transitions": {
+    "transition_type": "smoothleft",
+    "transition_duration_sec": 0.4,
+    "enable_zoompan_motion": true,
+    "supersample_width": 2160,
+    "zoom_amount": 0.08
+  },
+  "color_grading": {
+    "contrast": 1.12,
+    "brightness": 0.01,
+    "saturation": 1.16,
+    "gamma": 0.94,
+    "shadows_rgb": [0.0, 0.01, 0.03],
+    "midtones_rgb": [0.01, 0.0, -0.01],
+    "highlights_rgb": [0.03, 0.01, -0.02]
+  },
+  "audio_ambient": {
+    "highpass_hz": 95,
+    "afftdn_nr_db": 12.0,
+    "afftdn_nf_db": -35.0,
+    "loudnorm_i_lufs": -14.0,
+    "loudnorm_tp_db": -1.5,
+    "loudnorm_lra": 11.0,
+    "fade_in_sec": 0.35,
+    "fade_out_sec": 0.55
+  },
+  "safe_hud_overlay": {
+    "enabled": true,
+    "fontfile": "",
+    "top_y": 240,
+    "bottom_y": 1620,
+    "margin_x": 70,
+    "left_label": "ON",
+    "right_label": "REC",
+    "blink_dot": true
+  }
+}
