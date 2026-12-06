@@ -1,0 +1,26 @@
+name: Inspect Nature AI source assets
+on:
+  push:
+    paths:
+      - '.github/workflows/inspect-nature-assets.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archive contents and source
+        run: |
+          echo "=== ARCHIVE FILE LIST ==="
+          unzip -l nature_ai_director_v2.zip
+          mkdir -p /tmp/nature && unzip -oq nature_ai_director_v2.zip -d /tmp/nature
+          echo "=== ALL MODEL FILES ==="
+          find /tmp/nature -type f | grep -Ei '\.(onnx|tflite|pt|pth|pb|safetensors|bin)$' || true
+          echo "=== PYTHON SOURCES ==="
+          find /tmp/nature -type f -name '*.py' -print
+          for f in $(find /tmp/nature -type f \( -name 'mini_director.py' -o -name 'scene_understanding.py' -o -name 'smart_director.py' -o -name 'nature_editor.py' -o -name 'director_ai.py' \)); do
+            echo "=== SOURCE: $f ==="
+            cat "$f"
+          done
