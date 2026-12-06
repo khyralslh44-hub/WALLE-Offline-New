@@ -16,9 +16,12 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.Effect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -263,9 +266,22 @@ class MainActivity : ComponentActivity() {
                         .setEndPositionMs(shot.endMs)
                         .build()
                     val item = MediaItem.Builder().setUri(shot.uri).setClippingConfiguration(clipping).build()
-                    EditedMediaItem.Builder(item).setEffects(Effects(emptyList(), listOf<Effect>(
+                    val videoEffects = mutableListOf<Effect>(
                         Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-                    ))).build()
+                    )
+                    val decision = shot.brain
+                    if (decision != null && decision.zoom >= 0.55f) {
+                        videoEffects.add(ScaleAndRotateTransformation.Builder().setScale(1.08f, 1.08f).build())
+                    }
+                    val speedPair = if (decision != null && decision.speed >= 0.60f) {
+                        Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
+                            override fun getSpeed(presentationTimeUs: Long): Float = 1.5f
+                            override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+                        })
+                    } else null
+                    if (speedPair != null) videoEffects.add(speedPair.second)
+                    val audioProcessors = if (speedPair != null) listOf(speedPair.first) else emptyList()
+                    EditedMediaItem.Builder(item).setEffects(Effects(audioProcessors, videoEffects)).build()
                 }
                 val sequence = EditedMediaItemSequence.Builder(clips).build()
                 val composition = Composition.Builder(sequence).build()
