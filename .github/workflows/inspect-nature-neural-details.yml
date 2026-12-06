@@ -1,0 +1,30 @@
+name: Inspect Nature neural model details
+on:
+  push:
+    paths:
+      - '.github/workflows/inspect-nature-neural-details.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print neural model definition and pretrained model exporter
+        run: |
+          mkdir -p /tmp/nature && unzip -oq nature_ai_director_v2.zip -d /tmp/nature
+          for f in /tmp/nature/nature_project/mini_director.py /tmp/nature/nature_project/export_mobilenet_onnx.py /tmp/nature/nature_project/requirements-ai.txt /tmp/nature/nature_project/README_AR.md; do
+            echo "=== $f ==="; cat "$f"
+          done
+          echo "=== TASTE JSON STRUCTURE ==="
+          python - <<'PY'
+          import json
+          p='/tmp/nature/nature_project/taste_example.json'
+          d=json.load(open(p))
+          print('top-level keys:', list(d))
+          for k,v in d.items():
+              if isinstance(v,list): print(k, 'list', len(v), 'sample', str(v[:2])[:500])
+              elif isinstance(v,dict): print(k, 'dict keys', list(v)[:20])
+              else: print(k, type(v).__name__, str(v)[:500])
+          PY
