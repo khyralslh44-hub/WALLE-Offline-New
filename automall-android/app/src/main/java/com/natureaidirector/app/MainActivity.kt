@@ -221,21 +221,8 @@ class MainActivity : ComponentActivity() {
                     try {
                         val maxMotion = max(1.0, rawShots.maxOf { it.motion })
                         val enriched = rawShots.map { shot ->
-                            val motionRank = rawShots.count { it.motion <= shot.motion }.toFloat() / rawShots.size
-                            val sharpRank = rawShots.count { it.sharpness <= shot.sharpness }.toFloat() / rawShots.size
-                            val features = floatArrayOf(
-                                motionRank,
-                                sharpRank,
-                                sharpRank,
-                                (shot.motion / maxMotion).toFloat().coerceIn(0f, 1f),
-                                0.5f,
-                                (shot.faceCount / 3f).coerceIn(0f, 1f),
-                                0f,
-                                (shot.motionCv / 2.0).toFloat().coerceIn(0f, 1f),
-                                (shot.exposure / 255.0).toFloat().coerceIn(0f, 1f),
-                                min(shot.durationMs / 2000.0, 1.0).toFloat()
-                            )
-                            val decision = brainModel.predict(features)
+                            // Analyze the representative frame first so the real face count
+                            // is available to MiniDirector's feature vector.
                             val retriever = MediaMetadataRetriever()
                             var detectedFaces = 0
                             val semantic = try {
@@ -250,6 +237,22 @@ class MainActivity : ComponentActivity() {
                             } catch (_: Exception) {
                                 MobileNetSceneModel.Prediction("unknown", "general", 0f)
                             } finally { retriever.release() }
+
+                            val motionRank = rawShots.count { it.motion <= shot.motion }.toFloat() / rawShots.size
+                            val sharpRank = rawShots.count { it.sharpness <= shot.sharpness }.toFloat() / rawShots.size
+                            val features = floatArrayOf(
+                                motionRank,
+                                sharpRank,
+                                sharpRank,
+                                (shot.motion / maxMotion).toFloat().coerceIn(0f, 1f),
+                                0.5f,
+                                (detectedFaces / 3f).coerceIn(0f, 1f),
+                                0f,
+                                (shot.motionCv / 2.0).toFloat().coerceIn(0f, 1f),
+                                (shot.exposure / 255.0).toFloat().coerceIn(0f, 1f),
+                                min(shot.durationMs / 2000.0, 1.0).toFloat()
+                            )
+                            val decision = brainModel.predict(features)
                             val semanticBoost = if (semantic.scene == "general") 0.0 else semantic.confidence.toDouble()
                             val faceBoost = if (detectedFaces > 0) min(1.0, detectedFaces / 3.0) else 0.0
                             val combined = 0.40 * shot.score + 0.40 * decision.keep + 0.10 * semanticBoost + 0.10 * faceBoost
