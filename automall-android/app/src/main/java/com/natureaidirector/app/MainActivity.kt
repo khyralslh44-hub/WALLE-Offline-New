@@ -212,6 +212,7 @@ class MainActivity : ComponentActivity() {
         status.text = if (useAutoMall) "AutoMall يحلل المشاهد والوضوح والإضاءة والحركة..." else "جارٍ تجهيز المقاطع كاملة..."
         Thread {
             try {
+                var detectedBpmText = if (useAutoMall) "جارٍ تحليل الإيقاع..." else "تحليل BPM غير مفعّل في وضع التجميع الكامل"
                 val chosen: List<Shot> = if (useAutoMall) {
                     val rawShots = selected.mapIndexed { index, uri -> analyze(uri, index) }.flatten()
                     if (rawShots.isEmpty()) throw IllegalStateException("لم يتم العثور على مشاهد صالحة")
@@ -229,7 +230,7 @@ class MainActivity : ComponentActivity() {
                         if (end - start >= 700L) shot.copy(startMs = start, endMs = end) else shot
                     }
                     val bpmValues = beatResults.values.mapNotNull { it.bpm }
-                    val detectedBpmText = if (bpmValues.isEmpty()) "لم يُكتشف إيقاع ثابت" else
+                    detectedBpmText = if (bpmValues.isEmpty()) "لم يُكتشف إيقاع ثابت" else
                         "BPM: ${bpmValues.average().toInt()} (تحليل صوتي محلي)"
                     val brainModel = MiniDirectorModel(this)
                     val sceneModel = MobileNetSceneModel(this)
