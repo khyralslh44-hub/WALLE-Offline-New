@@ -32,20 +32,23 @@ jobs:
           unzip -q nature_ai_director_v2.zip -d "$RUNNER_TEMP/nature-source"
           echo "---- Archive contents (first 200 files) ----"
           find "$RUNNER_TEMP/nature-source" -maxdepth 5 -type f | sort | head -200
-          ROOT="$(find "$RUNNER_TEMP/nature-source" -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit | xargs -r dirname)"
+
+          ROOT="$(find "$RUNNER_TEMP/nature-source" -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) -print -quit | xargs -r dirname)"
           if [[ -z "$ROOT" ]]; then
-            ROOT="$(find "$RUNNER_TEMP/nature-source" -type f \\( -name build.gradle -o -name build.gradle.kts \\) -print -quit | xargs -r dirname)"
+            ROOT="$(find "$RUNNER_TEMP/nature-source" -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -print -quit | xargs -r dirname)"
           fi
           if [[ -z "$ROOT" ]]; then
-            echo "::error::The uploaded ZIP does not contain a Gradle Android project. Archive listing is shown above."
+            echo "::error::The uploaded ZIP contains source files, but no Gradle Android project was found. A Python source folder alone cannot produce an APK."
             exit 2
           fi
+
           echo "ANDROID_PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
           echo "Detected project root: $ROOT"
           if [[ ! -f "$ROOT/app/build.gradle" && ! -f "$ROOT/app/build.gradle.kts" ]]; then
             echo "::error::Gradle project found, but app/build.gradle(.kts) is missing."
             exit 2
           fi
+
           if [[ ! -f "$ROOT/gradlew" ]]; then
             echo "No Gradle wrapper found; CI will use installed Gradle."
           fi
@@ -83,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/nature-apks"
-          find "$ANDROID_PROJECT_ROOT" -type f -path '*/build/outputs/apk/*/*.apk' -exec cp {} "$RUNNER_TEMP/nature-apks/" \\;
+          find "$ANDROID_PROJECT_ROOT" -type f -path '*/build/outputs/apk/*/*.apk' -exec cp {} "$RUNNER_TEMP/nature-apks/" \;
           test -n "$(find "$RUNNER_TEMP/nature-apks" -type f -name '*.apk' -print -quit)"
           ls -lh "$RUNNER_TEMP/nature-apks"
 
